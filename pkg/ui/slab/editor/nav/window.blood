@@ -98,7 +98,13 @@ priv fn editor_visible_line_end(
     } else {
         raw.to_u64()
     }
-    if h < count && base_y + h.to_f32() * step < vis_y1 { h + 1u64 } else { h }
+    if h < count && base_y + h.to_f32() * step < vis_y1 {
+        h + 1u64
+    } else if h > lo && base_y + (h - 1u64).to_f32() * step >= vis_y1 {
+        h - 1u64
+    } else {
+        h
+    }
 }
 
 priv fn editor_stop_window(
