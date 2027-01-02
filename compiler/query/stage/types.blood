@@ -568,6 +568,7 @@ priv fn qt_types_header<R: blood_core.Reads + FrontReads>(
     let subject = env.defs[member.row]
     let own_sig = env.sig_view(member.row.to_u64()).to_owned()
     let sig_hash = own_sig.hash
+    let _ = sig_mark_std_caller_rows(mut ctx, mut env, 0u64)?
     let outcome = try {
         blood.check.check_header_only_bounds(move draft.def, move env, own_sig, subject)?
     } catch {
@@ -616,9 +617,16 @@ priv fn qt_types_bind_env<R: blood_core.Reads + FrontReads>(mut ctx: R, member: 
         row_names: [], row_ns: [], row_pkgs: [], row_trusts: [], pre_rows: [],
     }
     // Each package's vouched trust rides beside its id from the same pinned read: the member's own
-    // package keeps the member's trust, and a package the host pinned nothing for is `User`.
+    // package keeps the member's trust unless a stored `.Std` claim lacks a pinned `.Std` `PkgMeta`
+    // (matching `qt_is_vouched_std_row`, without promoting stored `.User` trust), and a package the
+    // host pinned nothing for is `User`.
+    let own_row_trust = if member.trust is .Std && !(qt_pkg_trust(member.meta) is .Std) {
+        blood.PackageTrust.User
+    } else {
+        member.trust
+    }
     names.packages.insert(member.name.pkg.clone(), qt_pkg_id(member.meta, member.name.pkg))
-    names.trusts.insert(member.name.pkg.clone(), member.trust)
+    names.trusts.insert(member.name.pkg.clone(), own_row_trust)
     qt_types_bind_env_extend(mut ctx, member, mut env, mut names, 0)?
     names
 }
