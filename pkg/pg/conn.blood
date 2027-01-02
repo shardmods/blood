@@ -93,12 +93,6 @@ priv fn new_async_inbox_with_key(
     }
 }
 
-/// Zero-capacity dummy inbox for paths that discard async frames without buffering
-/// (e.g. interleaved flush or non-blocking drain helpers).
-priv fn new_dummy_async_inbox() -> AsyncInbox {
-    new_async_inbox_with_key(0u64, 0u64, 0u64, 0u64, std.crypto.SipKey.from_bytes([0u8; 16]))
-}
-
 priv fn inbox_push_param(mut inbox: AsyncInbox, move name: str, move value: str) {
     let nlen: u64 = name.len()
     let vlen: u64 = value.len()

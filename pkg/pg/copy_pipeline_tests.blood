@@ -790,7 +790,7 @@ test "tcp_recv_nb_exact reads directly into dst without exceeding max_bytes" {
             let dst: std.bytes.Bytes = std.bytes.Bytes.with_capacity(8192u64)
             let got: TryRead = tcp_recv_nb_exact(cfd, mut dst, 128u64)?
             assert got == .Bytes(128u64) && dst.len() == 128u64
-            let dummy: AsyncInbox = new_dummy_async_inbox()
+            let dummy: AsyncInbox = new_async_inbox_with_key(0u64, 0u64, 0u64, 0u64, std.crypto.SipKey.from_bytes([0u8; 16]))
             drain_tcp_nb_bounded(cfd, mut dst, 200u64, false, mut dummy)?
             assert dst.len() == 200u64
             std.sys.Net.set_nonblocking(cfd, false)?
@@ -924,7 +924,7 @@ test "pipeline flush preserves buffered FATAL on EOF and full-buffer hangup term
                 let plain = plain_new(TcpTransport.new(move cfd))
                 defer plain_close(move plain)
                 std.sys.Net.shutdown_write(sfd)?
-                let dummy = new_dummy_async_inbox()
+                let dummy = new_async_inbox_with_key(0u64, 0u64, 0u64, 0u64, std.crypto.SipKey.from_bytes([0u8; 16]))
                 try {
                     plain_flush_interleaved(
                         mut plain, b"payload", mut rx, cap, false, mut dummy,
@@ -960,7 +960,7 @@ test "pipeline flush preserves buffered FATAL on EOF and full-buffer hangup term
             srv_send(sfd, wire.view_of())
             std.sys.Net.shutdown_write(sfd)?
             // Fill conn.rx strictly to max_pipeline_rx_bytes before enabling 100% EAGAIN on send.
-            transport_try_drain_once(mut conn.transport, mut conn.rx, cap)
+            transport_try_drain_once(mut conn.transport, mut conn.rx, cap, mut conn.inbox)
             assert conn.rx.len() == cap
 
             let p: Pipeline = Pipeline.new()
@@ -1137,7 +1137,7 @@ test "full-buffer flush polls Readable+Writable and fails Protocol on live-peer 
             let fill: Vec<u8> = []
             for _i in 0u64..128u64 { fill.push_byte('D') }
             srv_send(sfd, fill.view_of())
-            transport_try_drain_once(mut conn.transport, mut conn.rx, cap)
+            transport_try_drain_once(mut conn.transport, mut conn.rx, cap, mut conn.inbox)
             assert conn.rx.len() == cap
 
             let calls: std.sync.Shared<std.sync.Mutex<u64>> = std.sync.Shared.new_mutex<u64>(0u64)
@@ -1322,7 +1322,7 @@ test "extended and simple query flushes interleave async drain without stalling 
             }
             srv_ext_exec_ok(0u64, true, "INSERT 0 1", mut reply)
             srv_send(sfd, reply.view_of())
-            transport_try_drain_once(mut conn.transport, mut conn.rx, 128u64)
+            transport_try_drain_once(mut conn.transport, mut conn.rx, 128u64, mut conn.inbox)
             assert conn.rx.len() == 128u64
 
             let big: str = ""
@@ -1375,7 +1375,7 @@ test "extended and simple query flushes interleave async drain without stalling 
             srv_cmd_complete("SELECT 0", mut reply)
             srv_ready('I', mut reply)
             srv_send(sfd, reply.view_of())
-            transport_try_drain_once(mut conn.transport, mut conn.rx, 128u64)
+            transport_try_drain_once(mut conn.transport, mut conn.rx, 128u64, mut conn.inbox)
             assert conn.rx.len() == 128u64
 
             let big_sql: str = ""

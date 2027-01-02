@@ -2757,7 +2757,7 @@ test "AsyncInbox bounds and keys ParameterStatus entries" {
     assert fresh.dropped_params == 1u64
 
     // Zero-cap dummy inbox drops immediately (including an empty key/value).
-    let dummy: AsyncInbox = new_dummy_async_inbox()
+    let dummy: AsyncInbox = new_async_inbox_with_key(0u64, 0u64, 0u64, 0u64, std.crypto.SipKey.from_bytes([0u8; 16]))
     inbox_push_param(mut dummy, "server_version", "17.0")
     assert dummy.params.len() == 0u64
     assert dummy.param_bytes == 0u64

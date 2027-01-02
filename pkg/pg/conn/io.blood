@@ -205,7 +205,7 @@ priv fn conn_finish_flush(mut c: Conn, move res: Result<(), Error>) needs { std.
     c.closed = true
     conn_compact_rx_all(mut c)
     if c.rx.len() < c.max_pipeline_rx_bytes {
-        transport_try_drain_once(mut c.transport, mut c.rx, c.max_pipeline_rx_bytes)
+        transport_try_drain_once(mut c.transport, mut c.rx, c.max_pipeline_rx_bytes, mut c.inbox)
     }
     if scan_buffered_server_error(c.rx.view_of(), 0u64) is .Some(srv) {
         fail Error.Server(move srv)

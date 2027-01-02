@@ -976,10 +976,9 @@ priv fn transport_flush_interleaved(
     }
 }
 
-priv fn transport_try_drain_once(mut tr: Transport, mut rx: std.bytes.Bytes, max_rx_bytes: u64) needs { std.sys.Net, tls.Tls } {
+priv fn transport_try_drain_once(mut tr: Transport, mut rx: std.bytes.Bytes, max_rx_bytes: u64, mut inbox: AsyncInbox) needs { std.sys.Net, tls.Tls } {
     if rx.len() >= max_rx_bytes { return }
     let cur: Transport = move tr
-    let dummy: AsyncInbox = new_dummy_async_inbox()
     match cur {
         .Plain(plain) => {
             let entered: Result<(), Error> = try {
@@ -987,12 +986,12 @@ priv fn transport_try_drain_once(mut tr: Transport, mut rx: std.bytes.Bytes, max
                 .Ok(())
             } catch { err => .Err(err) }
             if entered is .Ok {
-                drain_tcp_nb_bounded(plain.tcp.fd, mut rx, max_rx_bytes, false, mut dummy) ?? ()
+                drain_tcp_nb_bounded(plain.tcp.fd, mut rx, max_rx_bytes, false, mut inbox) ?? ()
             }
             tr = .Plain(plain)
         }
         .Tls(tls_t) => {
-            drain_tls_nb_bounded(mut tls_t, mut rx, max_rx_bytes, false, mut dummy) ?? ()
+            drain_tls_nb_bounded(mut tls_t, mut rx, max_rx_bytes, false, mut inbox) ?? ()
             tr = .Tls(tls_t)
         }
     }

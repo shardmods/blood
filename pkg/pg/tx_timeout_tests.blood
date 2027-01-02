@@ -183,7 +183,7 @@ test "tx and tx_with bound deferred rollback against stalled peers" {
             assert conn.tx.len() == 0u64 && conn.rx.len() == 0u64
             assert srv_read_all(sfd)?.len() == 0u64
             // Confirm the queued frame really was immediately readable and left untouched.
-            transport_try_drain_once(mut conn.transport, mut conn.rx, 4096u64)
+            transport_try_drain_once(mut conn.transport, mut conn.rx, 4096u64, mut conn.inbox)
             assert conn.rx.len() == queued.len()
         }
 
