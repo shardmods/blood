@@ -7377,3 +7377,49 @@ test "pkg fetch --dry-run reports missing workspace receipt on direct .Blood dep
         assert !std.sys.Fs.exists(git_called)?
     }
 }
+
+test "pkg_resolve_member_path hints explicit source only for non-official repos without workspace.blood" {
+    if std.os.target() is .Wasm { return }
+    provide { std.os.Libc, std.sys.SystemEnv, std.sys.SystemFs } {
+        let root = std.os.temp_dir(std.sys.temp_dir(), "pkg-ws-absent-hint")?
+        defer { pf_cleanup(root) }
+        let base_why = "workspace dependency 'json' requires workspace.blood at the fetched repository root"
+        let hinted_why = "$base_why (add source: .Blood for an official package, or source: .Git { .. } in the fetched package.blood)"
+
+        // Pre-recorded absent receipt (eff_sha fast path): external gets hint, official does not.
+        let cache = "$root/cache"
+        std.sys.Fs.make_dir_all(cache)?
+        let url = "https://example.invalid/org/no_ws.git"
+        let commit = "fedcba9876543210fedcba9876543210fedcba98"
+        pkg_ws_absent_receipt_write(cache, url, commit)?
+        let pass = PkgCheckouts {}
+        defer { pkg_checkouts_drop(pass) }
+        let origin = blood.drive_core.LockedDep { name: "sub", url, rev: commit.clone(), commit: commit.clone(), hash: "", path: "sub" }
+        let .Err(PkgFault { why: ext_why }) = (try pkg_resolve_member_path(mut pass, cache, origin, "json", commit, false, false)) else {
+            assert false; return
+        }
+        assert ext_why == hinted_why
+        let .Err(PkgFault { why: off_why }) = (try pkg_resolve_member_path(mut pass, cache, origin, "json", commit, true, true)) else {
+            assert false; return
+        }
+        assert off_why == base_why
+
+        // Live checkout without root workspace.blood: first call exports and records absent receipt;
+        // second call with symbolic rev hits the post-checkout absent receipt.
+        let saved_env = bp_save_env(["BLOOD_PKG_ALLOW_LOCAL", "BLOOD_GIT"])
+        defer { bp_restore_env(saved_env) }
+        blood.drive_core.host_setenv("BLOOD_PKG_ALLOW_LOCAL", "1")
+        blood.drive_core.host_setenv("BLOOD_GIT", "")
+        let repo = pf_repo(root, "plain_dep", "1.0.0", "", "namespace plain_dep\npub fn x() -> i64 { 1 }\n")?
+        let live_cache = "$root/live-cache"
+        let live_origin = blood.drive_core.LockedDep { name: "plain_dep", url: "file://$repo", rev: "HEAD", hash: "", path: "sub" }
+        let .Err(PkgFault { why: live_why }) = (try pkg_resolve_member_path(mut pass, live_cache, live_origin, "json", "", true, false)) else {
+            assert false; return
+        }
+        assert live_why == hinted_why
+        let .Err(PkgFault { why: cached_why }) = (try pkg_resolve_member_path(mut pass, live_cache, live_origin, "json", "", true, false)) else {
+            assert false; return
+        }
+        assert cached_why == hinted_why
+    }
+}
