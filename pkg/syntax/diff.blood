@@ -1,0 +1,104 @@
+/// Unified-diff hunk, file-header, metadata, and run-scanning helpers.
+namespace syntax
+
+priv fn syntax_has_prefix(bytes: [u8], n: u64, needle: str) -> bool {
+    let want: [u8] = needle
+    let count = needle.len()
+    if count > n { return false }
+    let i: u64 = 0
+    while i < count {
+        if bytes[i] != want[i] { return false }
+        i += 1u64
+    }
+    true
+}
+
+priv fn syntax_parse_hunk_count(bytes: [u8], mut i: u64, n: u64) -> (bool, u64, u64) {
+    let start = i
+    while i < n && syntax_is_digit(bytes[i]) { i += 1u64 }
+    if i == start { return (false, 0u64, i) }
+    if i >= n || bytes[i] != 44u8 { return (true, 1u64, i) }
+    i += 1u64
+    let count_start = i
+    let v: u64 = 0u64
+    let max_d: u64 = 0xFFFF_FFFF_FFFF_FFFFu64 / 10u64
+    while i < n && syntax_is_digit(bytes[i]) {
+        let d: u64 = (bytes[i] - 48u8).to_u64()
+        v = if v > max_d || (v == max_d && d > 5u64) { 0xFFFF_FFFF_FFFF_FFFFu64 } else { v * 10u64 + d }
+        i += 1u64
+    }
+    if i == count_start { return (false, 0u64, i) }
+    (true, v, i)
+}
+
+priv fn syntax_parse_diff_hunk(bytes: [u8], n: u64) -> State {
+    if !syntax_has_prefix(bytes, n, "@@ -") { return .Normal }
+    let i: u64 = 4u64
+    let (old_ok, old_rem, i1) = syntax_parse_hunk_count(bytes, mut i, n)
+    if !old_ok || i1 + 1u64 >= n || bytes[i1] != 32u8 || bytes[i1 + 1u64] != 43u8 {
+        return .Normal
+    }
+    let i2: u64 = i1 + 2u64
+    let (new_ok, new_rem, i3) = syntax_parse_hunk_count(bytes, mut i2, n)
+    if !new_ok || i3 + 2u64 >= n || bytes[i3] != 32u8
+        || bytes[i3 + 1u64] != 64u8 || bytes[i3 + 2u64] != 64u8
+    {
+        return .Normal
+    }
+    if old_rem == 0u64 && new_rem == 0u64 { .Normal } else { State.DiffHunk { old_rem, new_rem } }
+}
+
+priv fn syntax_diff_file_header(bytes: [u8], n: u64) -> bool {
+    if n < 4u64 { return false }
+    let c: u8 = bytes[0]
+    (c == 43u8 || c == 45u8) && bytes[1] == c && bytes[2] == c && (bytes[3] == 32u8 || bytes[3] == 9u8)
+}
+
+priv fn syntax_diff_info(bytes: [u8], n: u64) -> bool {
+    if syntax_diff_file_header(bytes, n) { return true }
+    if n >= 2u64 && bytes[0] == 64u8 && bytes[1] == 64u8 { return true }
+    syntax_has_prefix(bytes, n, "diff ") || syntax_has_prefix(bytes, n, "index ")
+        || syntax_has_prefix(bytes, n, "new file") || syntax_has_prefix(bytes, n, "deleted file")
+        || syntax_has_prefix(bytes, n, "similarity index") || syntax_has_prefix(bytes, n, "rename from")
+        || syntax_has_prefix(bytes, n, "rename to") || syntax_has_prefix(bytes, n, "Binary files")
+        || syntax_has_prefix(bytes, n, "\\ ")
+}
+
+priv fn syntax_diff_run(mut lexer: Lexer, bytes: [u8], at: u64, n: u64) -> Run {
+    if at > 0u64 { return Run { end: n, tone: .Plain } }
+    if lexer.state is State.DiffHunk { old_rem, new_rem } {
+        let is_reset: bool = syntax_has_prefix(bytes, n, "diff ")
+            || syntax_has_prefix(bytes, n, "index ")
+            || (n >= 2u64 && bytes[0] == 64u8 && bytes[1] == 64u8)
+        if is_reset {
+            lexer.state = .Normal
+        } else {
+            let b0: u8 = bytes[0]
+            let o: u64 = old_rem
+            let r: u64 = new_rem
+            let tone: Tone = if b0 == 43u8 {
+                if r > 0u64 { r -= 1u64 }
+                .Addition
+            } else if b0 == 45u8 {
+                if o > 0u64 { o -= 1u64 }
+                .Deletion
+            } else if syntax_has_prefix(bytes, n, "\\ ") {
+                .Info
+            } else {
+                if o > 0u64 { o -= 1u64 }
+                if r > 0u64 { r -= 1u64 }
+                .Plain
+            }
+            lexer.state = if o == 0u64 && r == 0u64 { .Normal } else { State.DiffHunk { old_rem: o, new_rem: r } }
+            return Run { end: n, tone }
+        }
+    }
+    if n >= 2u64 && bytes[0] == 64u8 && bytes[1] == 64u8 {
+        lexer.state = syntax_parse_diff_hunk(bytes, n)
+        return Run { end: n, tone: .Info }
+    }
+    if syntax_diff_info(bytes, n) { return Run { end: n, tone: .Info } }
+    if bytes[0] == 43u8 { return Run { end: n, tone: .Addition } }
+    if bytes[0] == 45u8 { return Run { end: n, tone: .Deletion } }
+    Run { end: n, tone: .Plain }
+}
