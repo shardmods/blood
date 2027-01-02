@@ -27,7 +27,8 @@ pub fn emit_title<Msg>(mut v: tui.View<Msg>, title: str) {
 }
 
 /// Applies `panel` defaults (`background = th.base`, `border_color = th.border`,
-/// `padding = Insets.x(1)`) when unset, matching `resolve_card_box`.
+/// `padding = Insets.x(1)`) when unset, following `resolve_card_box`'s when-unset
+/// convention (leaving `border` unchanged rather than defaulting to `.Rounded`).
 pub fn resolve_panel_box(layout: tui.Box, th: tui.Theme) -> tui.Box {
     let background = if layout.background.is_default() { th.base } else { layout.background }
     let border_color = if layout.border_color.is_default() { th.border } else { layout.border_color }

@@ -92,7 +92,7 @@ pub fn mac_key(code: i32) -> ui.KeyIn {
 }
 
 /// `HostEvent.mods`: bit 0 Cmd, 1 Shift, 2 Option, 3 Ctrl (upper bits such as `EV_SCROLL`'s
-/// `WHEEL_*` bits 16..22 are ignored). Linux and Windows map Ctrl to Cmd and Super/Win to Ctrl,
+/// `WHEEL_*` bits 16..24 are ignored). Linux and Windows map Ctrl to Cmd and Super/Win to Ctrl,
 /// so one binding table serves all three hosts.
 pub fn mac_mods(bits: u32) -> ui.Mods {
     ui.Mods { cmd: (bits & 1u32) != 0u32, shift: (bits & 2u32) != 0u32, opt: (bits & 4u32) != 0u32, ctrl: (bits & 8u32) != 0u32 }
