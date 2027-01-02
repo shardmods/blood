@@ -1230,6 +1230,62 @@ priv fn ver_check_reachable_terms(f: Func, fname: str) -> Vec<bool> fails { Veri
     reach
 }
 
+// Validate all alias entries in 0..val_ty.len() in O(N) (in-bounds, matching
+// type, acyclic). Returns (has_alias, roots) where roots stays empty when
+// every alias is 1-hop and holds memoized roots otherwise.
+priv fn ver_resolve_aliases(f: Func, fname: str) -> (bool, Vec<u32>) fails { VerifyError } {
+    let vt = f.val_ty.view_of()
+    let vd = f.val_def.view_of()
+    let nv = vt.len()
+    let _ = ver_need(nv == vd.len(), fname, "val_ty and val_def length mismatch")?
+    let _ = ver_need(nv < (NONE - 1).to_u64(), fname, "value count exceeds alias limit")?
+    let has_alias = false
+    let multi_hop = false
+    for vi in 0..nv {
+        let d = vd[vi]
+        if d.kind != .Alias { continue }
+        has_alias = true
+        let oi = d.owner.to_u64()
+        let _ = ver_need(d.owner != NONE && oi < nv, fname, "alias target out of bounds")?
+        let _ = ver_need(vt[vi] == vt[oi], fname, "alias target type mismatch")?
+        if vd[oi].kind == .Alias { multi_hop = true }
+    }
+    if !multi_hop { return (has_alias, []) }
+    let visiting: u32 = NONE - 1
+    let roots: Vec<u32> = Vec.filled<u32>(nv, NONE)
+    let path: Vec<u32> = []
+    for vi in 0..nv {
+        if vd[vi].kind != .Alias {
+            roots[vi] = vi.to_u32()
+            continue
+        }
+        if roots[vi] != NONE { continue }
+        path.clear()
+        let cur = vi
+        let root: u32 = NONE
+        loop {
+            let rc = roots[cur]
+            let _ = ver_need(rc != visiting, fname, "alias cycle detected")?
+            if rc != NONE {
+                root = rc
+                break
+            }
+            if vd[cur].kind != .Alias {
+                root = cur.to_u32()
+                roots[cur] = root
+                break
+            }
+            roots[cur] = visiting
+            path.push(cur.to_u32())
+            cur = vd[cur].owner.to_u64()
+        }
+        for p in path.view_of() {
+            roots[p.to_u64()] = root
+        }
+    }
+    (true, move roots)
+}
+
 priv fn ver_check_val_defs_and_aliases(f: Func, fname: str) fails { VerifyError } {
     let nb = f.blocks.len()
     let nvals = f.val_ty.len()
@@ -1237,49 +1293,16 @@ priv fn ver_check_val_defs_and_aliases(f: Func, fname: str) fails { VerifyError 
     for vi in 0..nvals {
         let d = f.val_def[vi]
         match d.kind {
-            .Alias => {
-                let _ = ver_need(d.owner != NONE && d.owner.to_u64() < nvals, fname, "alias target out of bounds")?
-                let _ = ver_need(f.val_ty[vi] == f.val_ty[d.owner.to_u64()], fname, "alias target type mismatch")?
-            }
             .Inst => {
                 let _ = ver_need(d.owner != NONE && d.owner.to_u64() < ninsts, fname, "value def inst owner out of bounds")?
             }
             .Param => {
                 let _ = ver_need(d.owner != NONE && d.owner.to_u64() < nb, fname, "value def param block out of bounds")?
             }
-            .Dead => {}
+            .Alias | .Dead => {}
         }
     }
-    let color: Vec<u8> = Vec.with_capacity<u8>(nvals)
-    for _ in 0..nvals { color.push(0) }
-    let path: Vec<u32> = []
-    for vi in 0..nvals {
-        if color[vi] == 0 {
-            path.clear()
-            let cur = vi
-            let running = true
-            while running {
-                if color[cur] == 1 {
-                    let _ = ver_need(false, fname, "alias cycle detected")?
-                    running = false
-                } else if color[cur] == 2 {
-                    running = false
-                } else {
-                    color[cur] = 1
-                    path.push(cur.to_u32())
-                    let d = f.val_def[cur]
-                    if d.kind != .Alias {
-                        running = false
-                    } else {
-                        cur = d.owner.to_u64()
-                    }
-                }
-            }
-            for p in path {
-                color[p.to_u64()] = 2
-            }
-        }
-    }
+    let _ = ver_resolve_aliases(f, fname)?
 }
 
 priv fn ver_record_inst_result(f: Func, fname: str, rid: u32, idx: u64, site: VerDefSite, mut defs: VerDefs) fails { VerifyError } {
