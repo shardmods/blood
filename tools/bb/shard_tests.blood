@@ -203,3 +203,41 @@ entry:
         assert d1.sigs[d1.funcs[b1.idx()].sig.idx()].cc == .C
     }
 }
+
+test "summarize_shard_workers reports overflow instead of trapping" {
+    let max_s = "${std.u64.MAX}"
+    let want = "error: shard worker summary counts overflowed u64\n"
+
+    let ok_ov: Vec<std.sys.Output> = [
+        bb_t_out_code(0, "ok=$max_s fail=0 total=1\n"),
+        bb_t_out_code(0, "ok=1 fail=0 total=1\n"),
+    ]
+    let s_ok = summarize_shard_workers(ok_ov, 2, std.u64.MAX, true)
+    assert s_ok.ok == std.u64.MAX && s_ok.failed == 0 && s_ok.exit_code == 1
+    let r_ok = bb_t_render_stderr(ok_ov, move s_ok)
+    assert r_ok.len() == 1 && r_ok[0] == want
+
+    let fail_ov: Vec<std.sys.Output> = [
+        bb_t_out_code(0, "ok=0 fail=$max_s total=1\n"),
+        bb_t_out_code(0, "ok=0 fail=1 total=1\n"),
+    ]
+    let s_fail = summarize_shard_workers(fail_ov, 2, 2, true)
+    assert s_fail.ok == 0 && s_fail.failed == std.u64.MAX && s_fail.exit_code == 1
+    let r_fail = bb_t_render_stderr(fail_ov, move s_fail)
+    assert r_fail.len() == 1 && r_fail[0] == want
+
+    let sum_ov: Vec<std.sys.Output> = [
+        bb_t_out_code(0, "ok=$max_s fail=1 total=1\n"),
+    ]
+    let s_sum = summarize_shard_workers(sum_ov, 1, std.u64.MAX, true)
+    assert s_sum.ok == std.u64.MAX && s_sum.failed == 1 && s_sum.exit_code == 1
+    let r_sum = bb_t_render_stderr(sum_ov, move s_sum)
+    assert r_sum.len() == 1 && r_sum[0] == want
+
+    let exact_max: Vec<std.sys.Output> = [
+        bb_t_out_code(0, "ok=$max_s fail=0 total=$max_s\n"),
+    ]
+    let s_max = summarize_shard_workers(exact_max, 1, std.u64.MAX, false)
+    assert s_max.ok == std.u64.MAX && s_max.failed == 0 && s_max.exit_code == 0
+    assert s_max.stderr.is_empty()
+}

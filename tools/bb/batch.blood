@@ -733,6 +733,7 @@ priv fn summarize_shard_workers(outs: Vec<std.sys.Output>, nbuckets: u64, shard_
     let ok: u64 = 0
     let fail: u64 = 0
     let worker_failed: bool = false
+    let count_overflow: bool = false
     let stderr: Vec<ShardStderr> = Vec.new()
     if outs.len() != nbuckets {
         worker_failed = true
@@ -743,8 +744,22 @@ priv fn summarize_shard_workers(outs: Vec<std.sys.Output>, nbuckets: u64, shard_
         let ok_v = summary_val(outs[k].stdout, "ok=")
         let fail_v = summary_val(outs[k].stdout, "fail=")
         let has_summary = (ok_v is .Some(_)) && (fail_v is .Some(_))
-        if ok_v is .Some(v) { ok += v }
-        if fail_v is .Some(v) { fail += v }
+        if ok_v is .Some(v) {
+            if v > std.u64.MAX - ok {
+                ok = std.u64.MAX
+                count_overflow = true
+            } else {
+                ok += v
+            }
+        }
+        if fail_v is .Some(v) {
+            if v > (std.u64.MAX - fail) {
+                fail = std.u64.MAX
+                count_overflow = true
+            } else {
+                fail += v
+            }
+        }
         match outs[k].status {
             .Code { code } => {
                 if code != 0 {
@@ -767,14 +782,26 @@ priv fn summarize_shard_workers(outs: Vec<std.sys.Output>, nbuckets: u64, shard_
             }
         }
     }
-    let accounted = ok + fail
-    let missing: u64 = if shard_count > accounted { shard_count - accounted } else { 0 }
-    if accounted != shard_count {
+    let accounted: u64 = if fail > std.u64.MAX - ok {
+        count_overflow = true
+        std.u64.MAX
+    } else {
+        ok + fail
+    }
+    let missing: u64 = if !count_overflow && shard_count > accounted {
+        shard_count - accounted
+    } else {
+        0
+    }
+    if count_overflow {
+        worker_failed = true
+        stderr.push(.Diagnostic("error: shard worker summary counts overflowed u64"))
+    } else if accounted != shard_count {
         worker_failed = true
         stderr.push(.Diagnostic("error: shard workers reported $accounted of $shard_count shards"))
     }
     let exit_code: u8 = if worker_failed || (fail > 0 && !allow_fail) { 1 } else { 0 }
-    ShardBatchSummary { ok, failed: fail + missing, exit_code, stderr }
+    ShardBatchSummary { ok, failed: std.u64.saturating_add(fail, missing), exit_code, stderr }
 }
 
 priv fn run_parallel_shards(dir: str, out_dir: str, c: Config, allow_fail: bool, shard_count: u64) -> u8 needs { std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { Error } {
