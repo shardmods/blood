@@ -960,12 +960,13 @@ test "ci_pkg_select_targets: rejects embedded control bytes even on skipped non-
         && ok.len() == 1u64 && ok[0u64] == ("pkg/toml/value.blood", "pkg/toml")
 }
 
-test "ci_pkg_receipt_error_summary: prefers stderr, summarizes refusals/obs with truncation, falls back to counts" {
+test "ci_pkg_receipt_error_summary: prefers refusals/obs over stderr, truncates, falls back to stderr then counts" {
     let ref_rec: CiPkgReceipt = match ci_pkg_parse_receipt("{\"ok\":false,\"passed\":1,\"failed\":0,\"exit_code\":2,\"choices\":[{\"name\":\"pkg.huge.passing\",\"refusal\":\"\",\"observation\":{\"stop\":\"Complete\"}}],\"refusals\":[{\"name\":\"pkg.bad\",\"why\":\"unknown test target\"}]}", false) {
         .Ok(r) => r,
         .Err(_) => { assert false; return },
     }
-    assert ci_pkg_receipt_error_summary(ref_rec, "  stderr detail\nline 2  ") == "stderr detail\nline 2"
+    assert ci_pkg_receipt_error_summary(ref_rec, "  stderr detail\nline 2  ") == "pkg.bad: unknown test target (stderr: stderr detail\nline 2)"
+    assert ci_pkg_receipt_error_summary(ref_rec, "  \n\t ") == "pkg.bad: unknown test target"
     let summary: str = ci_pkg_receipt_error_summary(ref_rec, "")
     assert summary == "pkg.bad: unknown test target" && !summary.contains("pkg.huge.passing")
 
@@ -982,12 +983,14 @@ test "ci_pkg_receipt_error_summary: prefers stderr, summarizes refusals/obs with
         .Err(_) => { assert false; return },
     }
     assert ci_pkg_receipt_error_summary(obs_rec, "") == "pkg.f: boom"
+    assert ci_pkg_receipt_error_summary(obs_rec, "note: test verdict cache disabled") == "pkg.f: boom (stderr: note: test verdict cache disabled)"
 
     // Count summary fallback when neither stderr, refusals, failed observations, nor no_matching exist.
     let ok_rec: CiPkgReceipt = match ci_pkg_parse_receipt("{\"ok\":true,\"passed\":2,\"failed\":0,\"exit_code\":0,\"choices\":[{\"name\":\"a\",\"refusal\":\"\",\"observation\":{\"stop\":\"Complete\"}},{\"name\":\"b\",\"refusal\":\"\",\"observation\":{\"stop\":\"Complete\"}}],\"refusals\":[]}", false) {
         .Ok(r) => r,
         .Err(_) => { assert false; return },
     }
+    assert ci_pkg_receipt_error_summary(ok_rec, "  stderr detail\nline 2  ") == "stderr detail\nline 2"
     assert ci_pkg_receipt_error_summary(ok_rec, "") == "ok=true passed=2 failed=0 skipped=0"
 
     // no_matching branch when there are no RefusalFail or ObservationFail rows.
@@ -996,6 +999,7 @@ test "ci_pkg_receipt_error_summary: prefers stderr, summarizes refusals/obs with
         .Err(_) => { assert false; return },
     }
     assert ci_pkg_receipt_error_summary(nm_rec, "") == "no matching tests"
+    assert ci_pkg_receipt_error_summary(nm_rec, "note: cache") == "no matching tests (stderr: note: cache)"
 }
 
 test "run_ci_pkg_tests: zero-test whole member fails closed unless on CI_PKG_ZERO_TEST_ALLOWLIST" {

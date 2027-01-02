@@ -1330,16 +1330,24 @@ priv fn ci_pkg_format_rows_capped(rows: [CiPkgRow], want: CiPkgOutcome) -> str {
 }
 
 /// Formats a compact diagnostic summary when `ci_pkg_check_batch_exit` rejects a parsed
-/// receipt, preferring stderr and otherwise summarizing refusal rows, failed observations,
-/// `no matching tests`, or receipt counts (never dumping huge JSON `choices` payloads).
+/// receipt, preferring refusal rows, failed observations, or `no matching tests` (appending
+/// trimmed stderr when non-empty so informational stderr notes cannot hide structured failures),
+/// and otherwise falling back to trimmed stderr or receipt counts (never dumping huge JSON
+/// `choices` payloads).
 pub fn ci_pkg_receipt_error_summary(rec: CiPkgReceipt, stderr: str) -> str {
     let err_line: str = ci_first_output(stderr, "")
-    if err_line.len() > 0u64 { return err_line }
     let refusals: str = ci_pkg_format_rows_capped(rec.rows.view_of(), .RefusalFail)
-    if refusals.len() > 0u64 { return refusals }
-    let obs: str = ci_pkg_format_rows_capped(rec.rows.view_of(), .ObservationFail)
-    if obs.len() > 0u64 { return obs }
-    if rec.no_matching { return "no matching tests" }
+    let primary: str = if refusals.len() > 0u64 {
+        refusals
+    } else {
+        let obs: str = ci_pkg_format_rows_capped(rec.rows.view_of(), .ObservationFail)
+        if obs.len() > 0u64 { obs } else if rec.no_matching { "no matching tests" } else { "" }
+    }
+    if primary.len() > 0u64 {
+        if err_line.len() > 0u64 { return "${primary} (stderr: ${err_line})" }
+        return primary
+    }
+    if err_line.len() > 0u64 { return err_line }
     "ok=${rec.ok} passed=${rec.passed} failed=${rec.failed} skipped=${rec.skipped}"
 }
 
